@@ -1,0 +1,12 @@
+{
+  "name": "zombie-thailand-last-day",
+  "version": "0.1.0",
+  "private": true,
+  "description": "2D online zombie survival browser game starter",
+  "scripts": { "start": "node server.js", "dev": "node --watch server.js" },
+  "dependencies": {
+    "better-sqlite3": "^11.8.1",
+    "express": "^4.21.2",
+    "socket.io": "^4.8.1"
+  }
+}

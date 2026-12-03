@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>ZOMBIE THAILAND: LAST DAY</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101713;color:#e8eee8;font-family:system-ui,sans-serif}
+header{padding:12px 18px;background:#18231c;border-bottom:1px solid #354638;display:flex;gap:16px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+h1{font-size:18px;margin:0;letter-spacing:1px}.sub{font-size:12px;color:#a8b8a9}
+main{max-width:1250px;margin:auto;padding:14px;display:grid;grid-template-columns:minmax(0,1fr) 260px;gap:14px}
+canvas{width:100%;height:auto;background:#69795a;border:2px solid #53644d;image-rendering:pixelated;display:block}
+.panel{background:#1b2820;border:1px solid #354638;border-radius:8px;padding:12px;margin-bottom:12px}
+.panel h2{font-size:14px;margin:0 0 10px;color:#cbd8c8}.stat{font-size:12px;margin:8px 0}.bar{height:8px;background:#39453b;border-radius:5px;overflow:hidden;margin-top:4px}.fill{height:100%;background:#8cb66e}
+button,input{padding:9px;border-radius:5px;border:1px solid #52634f;background:#253429;color:white}button{cursor:pointer}
+#login{position:fixed;inset:0;background:#0c120eeF;display:grid;place-items:center;z-index:5}#login .panel{width:min(340px,90vw)}#login input{width:100%;margin:8px 0}
+#notice{min-height:22px;color:#f2d38c;font-size:12px}#inventory{font-size:12px;line-height:1.8}.invgrid{display:grid;grid-template-columns:repeat(3,1fr);gap:6px}.slot{min-height:56px;padding:6px 3px;font-size:11px;text-align:center;white-space:normal}.slot small{display:block;color:#aebdad}.slot.active{outline:2px solid #d9bd69;background:#3a402b}.actionrow{display:flex;gap:6px;flex-wrap:wrap}.actionrow button{flex:1;min-width:72px;font-size:12px}#region{color:#f2d38c}
+@media(max-width:800px){main{grid-template-columns:1fr}.side{display:grid;grid-template-columns:1fr 1fr;gap:10px}}
+</style>
+</head>
+<body>
+<header><div><h1>☣ ZOMBIE THAILAND: LAST DAY</h1><div class="sub">HUGE WORLD • SURVIVE TOGETHER • THAILAND OUTBREAK ZONE</div></div><div class="sub" id="online">กำลังเชื่อมต่อ...</div></header>
+<div id="login"><div class="panel"><h2>เข้าสู่เขตกักกัน</h2><p class="sub">ตั้งชื่อผู้รอดชีวิตของคุณ</p><input id="name" maxlength="18" placeholder="ชื่อผู้เล่น"><button id="join" style="width:100%">เริ่มเอาชีวิตรอด</button><p class="sub">WASD / ปุ่มลูกศร เพื่อเดิน • เข้าใกล้ไอเทมแล้วกด E เพื่อเก็บ</p></div></div>
+<main><section><canvas id="game" width="1000" height="650"></canvas><div id="notice"></div><div class="sub">พื้นที่โลก 4,800 × 3,200 • เขตปัจจุบัน: <span id="region">ยังไม่ทราบ</span></div></section>
+<aside class="side">
+<div class="panel"><h2>สถานะผู้รอดชีวิต</h2>
+<div class="stat">❤️ สุขภาพ <span id="hpv">100</span><div class="bar"><div class="fill" id="hp" style="width:100%"></div></div></div>
+<div class="stat">🍚 ความหิว <span id="hungerv">100</span><div class="bar"><div class="fill" id="hunger" style="width:100%"></div></div></div>
+<div class="stat">💧 ความกระหาย <span id="thirstv">100</span><div class="bar"><div class="fill" id="thirst" style="width:100%"></div></div></div>
+</div>
+<div class="panel"><h2>กระเป๋าสัมภาระ <span class="sub" id="weight"></span></h2><div id="inventory" class="invgrid">ยังไม่มีสิ่งของ</div></div>
+<div class="panel"><h2>ต่อสู้และใช้งาน</h2><div class="sub" style="margin-bottom:8px">อาวุธ: <b id="equipped">มือเปล่า</b></div><div class="actionrow"><button id="attack">⚔️ โจมตี [Space]</button><button id="use">🧰 ใช้ไอเทม</button></div><div class="sub" style="margin-top:8px">คลิกอาวุธในกระเป๋าเพื่อติดตั้ง คลิกอาหาร/ยาเพื่อใช้</div></div>
+<div class="panel"><h2>วิธีเล่น</h2><div class="sub" style="line-height:1.8">เดิน: WASD / ลูกศร<br>เก็บของ: E<br>กล้องจะตามตัวละคร<br>ระวังฝูงซอมบี้ในเขตเมือง</div></div>
+<div class="panel"><h2>ภัยคุกคาม</h2><div class="sub">ฝูงซอมบี้ทั่วแผนที่: <b id="zcount">0</b></div><div class="sub">ผู้รอดชีวิตออนไลน์: <b id="pcount">0</b></div></div>
+</aside></main>
+<script src="/socket.io/socket.io.js"></script>
+<script>
+const socket=io(),canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+const VW=canvas.width,VH=canvas.height,WORLD={width:4800,height:3200};
+let me=null,state={players:[],zombies:[],loot:[]},keys={},noticeTimer,camera={x:0,y:0},facing=0,selectedItem=null,lastInventorySignature='';
+const playerToken=localStorage.getItem('ztd_player_token')||(crypto.randomUUID?crypto.randomUUID():String(Date.now())+Math.random());
+localStorage.setItem('ztd_player_token',playerToken);
+const zones=[
+{name:'ตัวเมืองร้าง',x:180,y:180,w:1450,h:1250},
+{name:'ชุมชนและหมู่บ้าน',x:1600,y:500,w:1050,h:1150},
+{name:'นิคมอุตสาหกรรม',x:2800,y:250,w:1050,h:1350},
+{name:'ป่าและชนบท',x:3650,y:1750,w:950,h:1100}
+];
+const buildings=[];
+function addBuilding(x,y,w,h,name,color='#b9ad8d'){buildings.push({x,y,w,h,name,color});}
+// Dense downtown blocks
+for(let row=0;row<5;row++)for(let col=0;col<6;col++){
+ const x=220+col*225,y=220+row*205;
+ addBuilding(x,y,125+(col%2)*35,90+(row%2)*30,['บ้าน','ร้านค้า','คลินิก','อพาร์ตเมนต์'][((row+col)%4)]);
+}
+addBuilding(720,1120,240,170,'โรงพยาบาล','#c7c9b6');addBuilding(1180,1040,180,130,'สถานีตำรวจ','#9eacb4');addBuilding(1380,360,180,130,'ห้างสรรพสินค้า','#b7b1a0');
+// Villages and farm compounds
+for(let i=0;i<24;i++){const x=1700+(i%6)*155,y=600+Math.floor(i/6)*235;addBuilding(x,y,85,65,i%5===0?'ร้านชำ':'บ้านไม้','#b99a72');}
+addBuilding(2110,1350,190,110,'โรงเรียน','#c5b995');
+// Industrial estate
+for(let i=0;i<16;i++){const x=2900+(i%4)*220,y=340+Math.floor(i/4)*280;addBuilding(x,y,160,190,i%3===0?'โกดัง':'โรงงาน','#929a91');}
+addBuilding(3500,1300,210,130,'สถานีขนส่ง','#a6a99c');
+// Forest cabins
+for(let i=0;i<12;i++){const x=3800+(i%4)*175,y=1900+Math.floor(i/4)*270;addBuilding(x,y,70,55,'กระท่อม','#a58a62');}
+
+document.getElementById('join').onclick=()=>socket.emit('join',{name:document.getElementById('name').value||'ผู้รอดชีวิต',token:playerToken});
+socket.on('joined',d=>{me=d.player;state=d.state;document.getElementById('login').style.display='none';});
+socket.on('state',s=>{state=s;if(me){const updated=s.players.find(p=>p.id===playerToken);if(updated)me=updated;}});
+socket.on('notice',m=>{const el=document.getElementById('notice');el.textContent=m;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>el.textContent='',2500);});
+socket.on('connect',()=>document.getElementById('online').textContent='● เชื่อมต่อเซิร์ฟเวอร์แล้ว');
+socket.on('disconnect',()=>document.getElementById('online').textContent='○ ขาดการเชื่อมต่อ');
+window.addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key.toLowerCase()==='e')tryLoot();if(e.code==='Space'){e.preventDefault();attack();}});
+window.addEventListener('keyup',e=>keys[e.key.toLowerCase()]=false);
+function tryLoot(){if(!me)return;const item=state.loot.find(l=>Math.hypot(l.x-me.x,l.y-me.y)<52);if(item)socket.emit('loot',item.id);else showNotice('ไม่มีสิ่งของอยู่ใกล้');}
+function attack(){if(!me)return;socket.emit('attack',{angle:facing});}
+document.getElementById('attack').onclick=attack;
+document.getElementById('use').onclick=()=>{if(selectedItem)socket.emit('useItem',selectedItem);else showNotice('เลือกอาหารหรือยาจากกระเป๋าก่อน');};
+function showNotice(t){const el=document.getElementById('notice');el.textContent=t;clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>el.textContent='',2200);}
+setInterval(()=>{if(!me)return;const dx=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0),dy=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0);if(dx||dy){facing=Math.atan2(dy,dx);socket.emit('move',{dx,dy});me.x=Math.max(20,Math.min(WORLD.width-20,me.x+dx*2.7));me.y=Math.max(20,Math.min(WORLD.height-20,me.y+dy*2.7));}},40);
+function rect(x,y,w,h,c){ctx.fillStyle=c;ctx.fillRect(x,y,w,h);}
+function drawWorld(){
+ rect(0,0,WORLD.width,WORLD.height,'#71845f');
+ // Forest patches and fields
+ for(let i=0;i<180;i++){const x=(i*193+71)%WORLD.width,y=(i*127+43)%WORLD.height;rect(x,y,34+(i%4)*9,24+(i%3)*8,i%2?'#647b50':'#7f9163');}
+ // Main highways and secondary roads
+ rect(0,1510,WORLD.width,105,'#77796e');rect(1640,0,90,WORLD.height,'#77796e');rect(2720,0,82,WORLD.height,'#77796e');rect(0,2050,WORLD.width,72,'#77796e');
+ rect(120,790,1500,48,'#89877a');rect(2780,900,1650,52,'#89877a');
+ ctx.strokeStyle='#d5cf9c';ctx.setLineDash([22,22]);ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(0,1562);ctx.lineTo(WORLD.width,1562);ctx.moveTo(1685,0);ctx.lineTo(1685,WORLD.height);ctx.moveTo(2761,0);ctx.lineTo(2761,WORLD.height);ctx.stroke();ctx.setLineDash([]);
+ // Region titles
+ ctx.font='bold 44px system-ui';ctx.fillStyle='rgba(255,255,255,.42)';ctx.fillText('ตัวเมืองร้าง',480,120);ctx.fillText('ชุมชนและหมู่บ้าน',1760,420);ctx.fillText('นิคมอุตสาหกรรม',2900,180);ctx.fillText('ป่าและชนบท',3850,1800);
+ buildings.forEach(b=>{rect(b.x+7,b.y+8,b.w,b.h,'#4b5145');rect(b.x,b.y,b.w,b.h,b.color);rect(b.x+7,b.y+7,b.w-14,b.h-14,'#8f927d');ctx.fillStyle='#26352b';ctx.font='12px system-ui';ctx.fillText(b.name,b.x+8,b.y+20);rect(b.x+b.w/2-10,b.y+b.h-16,20,16,'#594b3d');});
+}
+function draw(){
+ requestAnimationFrame(draw);ctx.clearRect(0,0,VW,VH);
+ if(!me){rect(0,0,VW,VH,'#263429');return;}
+ const targetX=Math.max(0,Math.min(WORLD.width-VW,me.x-VW/2));
+ const targetY=Math.max(0,Math.min(WORLD.height-VH,me.y-VH/2));
+ camera.x+=(targetX-camera.x)*0.14;camera.y+=(targetY-camera.y)*0.14;
+ ctx.save();ctx.translate(-Math.round(camera.x),-Math.round(camera.y));drawWorld();
+ (state.loot||[]).forEach(l=>{if(l.x<camera.x-40||l.x>camera.x+VW+40||l.y<camera.y-40||l.y>camera.y+VH+40)return;ctx.font='22px sans-serif';ctx.fillText(l.icon,l.x-10,l.y+7);});
+ (state.zombies||[]).forEach(z=>{if(z.x<camera.x-30||z.x>camera.x+VW+30||z.y<camera.y-30||z.y>camera.y+VH+30)return;ctx.fillStyle='#a9b4a0';ctx.beginPath();ctx.arc(z.x,z.y,11,0,Math.PI*2);ctx.fill();ctx.fillStyle='#522d2b';ctx.fillRect(z.x-6,z.y-3,3,3);ctx.fillRect(z.x+3,z.y-3,3,3);});
+ (state.players||[]).forEach(p=>{ctx.fillStyle=p.id===playerToken?'#e6c35c':'#69b8d0';ctx.beginPath();ctx.arc(p.x,p.y,13,0,Math.PI*2);ctx.fill();ctx.fillStyle='#111';ctx.font='12px system-ui';ctx.textAlign='center';ctx.fillText(p.name,p.x,p.y-19);ctx.textAlign='left';});
+ ctx.restore();
+ const zone=zones.find(z=>me.x>=z.x&&me.x<=z.x+z.w&&me.y>=z.y&&me.y<=z.y+z.h);document.getElementById('region').textContent=zone?.name||'พื้นที่รอบนอก';
+ const own=state.players.find(p=>p.id===playerToken)||me;updateStats(own);
+ document.getElementById('zcount').textContent=(state.zombies||[]).length;document.getElementById('pcount').textContent=(state.players||[]).length;
+}
+function updateStats(p){
+ [['hp',p.hp],['hunger',p.hunger],['thirst',p.thirst]].forEach(([id,v])=>{document.getElementById(id).style.width=Math.max(0,v)+'%';document.getElementById(id+'v').textContent=Math.floor(v);});
+ const inv=p.inventory||[],grid=document.getElementById('inventory');
+ const signature=JSON.stringify(inv)+'|'+(p.equipped||'มือเปล่า');
+ if(signature!==lastInventorySignature){lastInventorySignature=signature;grid.innerHTML='';
+ const weight=inv.reduce((sum,i)=>sum+(i.weight||0),0);document.getElementById('weight').textContent=`${weight.toFixed(1)} kg`;
+ if(!inv.length){grid.textContent='ยังไม่มีสิ่งของ';} else inv.forEach((item,index)=>{
+   const b=document.createElement('button');b.className='slot'+(selectedItem===item.type?' active':'');b.innerHTML=`${item.icon||'📦'} ${item.type}<small>${item.kind==='weapon'?'อาวุธ':item.kind==='food'?'อาหาร':item.kind==='drink'?'เครื่องดื่ม':item.kind==='medical'?'ยา':'ไอเทม'}</small>`;
+   b.onclick=()=>{selectedItem=item.type;if(item.kind==='weapon')socket.emit('equip',item.type);else if(['food','drink','medical'].includes(item.kind))socket.emit('useItem',item.type);};grid.appendChild(b);
+ });}
+ document.getElementById('equipped').textContent=p.equipped||'มือเปล่า';
+}
+requestAnimationFrame(draw);
+</script></body></html>
