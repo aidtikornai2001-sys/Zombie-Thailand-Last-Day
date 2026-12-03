@@ -7,7 +7,8 @@ const path = require("path");
 const app = express();
 const server = http.createServer(app);
 const io = new Server(server, { maxHttpBufferSize: 1e5 });
-const db = new Database("world.db");
+const dbPath = process.env.DB_PATH || path.join(__dirname, "world.db");
+const db = new Database(dbPath);
 app.use(express.static(path.join(__dirname, "public")));
 
 const WORLD = { width: 4800, height: 3200 };
@@ -195,4 +196,4 @@ setInterval(() => {
 }, 100);
 
 const PORT = process.env.PORT || 3000;
-server.listen(PORT, () => console.log(`ZOMBIE THAILAND running at http://localhost:${PORT}`));
+server.listen(PORT, "0.0.0.0", () => console.log(`ZOMBIE THAILAND running on port ${PORT}`));
